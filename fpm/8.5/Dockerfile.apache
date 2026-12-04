@@ -54,8 +54,9 @@ RUN apt-get -y update && apt-get -y upgrade && apt-get install -y --no-install-r
 
 # pecl.php.net fails under load; pecl-install retries with backoff.
 # install-maxminddb builds MaxMind's latest release (see the script).
-COPY bin/pecl-install bin/install-maxminddb bin/php-from-source /usr/local/bin/
-RUN chmod +x /usr/local/bin/pecl-install /usr/local/bin/install-maxminddb /usr/local/bin/php-from-source
+# install-excimer builds Wikimedia's latest excimer release (see the script).
+COPY bin/pecl-install bin/install-maxminddb bin/install-excimer bin/php-from-source /usr/local/bin/
+RUN chmod +x /usr/local/bin/pecl-install /usr/local/bin/install-maxminddb /usr/local/bin/install-excimer /usr/local/bin/php-from-source
 
 # Security releases reach php.net hours before the official php images. Run the
 # image workflow with "build from source" to set these to php.net's latest
@@ -126,7 +127,8 @@ RUN set -eux; \
     # excimer: Wikimedia's low-overhead sampling profiler. Sentry's PHP SDK
     # uses it for profiling (fof/sentry's profiling sample rate). It costs
     # nothing until a profiler is started.
-    pecl-install excimer; \
+    # Built from Wikimedia's latest release, not PECL, which lags behind it.
+    install-excimer; \
     docker-php-ext-enable redis imagick maxminddb excimer; \
     \
     docker-php-source delete; \
