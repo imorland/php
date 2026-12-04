@@ -12,8 +12,11 @@ For a list of currently supported PHP versions, refer to the official [PHP Suppo
 The images are rebuilt on the 1st and 15th of each month (FPM) or every 14
 days (mod_php), which picks up Debian updates. A daily check also rebuilds
 them as soon as the official `php` image they are built from has a new PHP
-release, or MaxMind releases a new `maxminddb` extension, so security
-releases arrive within a day.
+release, MaxMind releases a new `maxminddb` extension, or Wikimedia releases a
+new `excimer` extension, so security releases arrive within a day.
+
+`excimer` (the profiler Sentry's PHP SDK uses) is built from Wikimedia's latest
+release rather than PECL, which lags behind it and skipped releases entirely.
 
 ### GeoIP data and attribution
 

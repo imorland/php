@@ -10,6 +10,8 @@ name: Upstream release check
 #   maxmind-db/reader raises its minimum ext-maxminddb version with every
 #   release, so until the images catch up, any app that bumps the reader fails
 #   `composer install` against them.
+# - excimer: the images build Wikimedia's latest release (bin/install-excimer),
+#   not PECL, which lags behind. 1.2.8 was a security release.
 #
 # The scheduled rebuilds stay: they also pick up Debian updates, which do not
 # change the PHP version.
@@ -125,16 +127,52 @@ jobs:
         echo "fpm=$fpm" >> "$GITHUB_OUTPUT"
         echo "prefork=$prefork" >> "$GITHUB_OUTPUT"
 
+    - name: excimer against Wikimedia's latest release
+      id: excimer
+      run: |
+        # The images build the latest stable tag Packagist lists
+        # (bin/install-excimer), the same source the check reads here.
+        want="$(curl -fsSL https://repo.packagist.org/p2/wikimedia/excimer.json \
+          | jq -r '[.packages["wikimedia/excimer"][].version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(split(".") | map(tonumber)) | last // empty')"
+        if [ -z "$want" ]; then
+          echo "::error::could not read excimer's latest version from Packagist"
+          exit 1
+        fi
+        echo "excimer latest: $want"
+
+        check() {
+          have="$(docker run --rm --pull always --platform linux/amd64 "$1" \
+            php -r 'echo phpversion("excimer") ?: "missing";')"
+          if [ -z "$have" ]; then
+            echo "::error::could not run $1"
+            exit 1
+          fi
+          if [ "$have" = "$want" ]; then
+            echo "OK     $1: excimer $have"
+          else
+            echo "BEHIND $1: excimer $have, latest is $want"
+            return 1
+          fi
+        }
+        fpm=false
+        prefork=false
+        for img in ianmgg/php85fpm:cli ianmgg/php83fpm:cli; do
+          check "$img" || fpm=true
+        done
+        check ianmgg/php85:cli || prefork=true
+        echo "fpm=$fpm" >> "$GITHUB_OUTPUT"
+        echo "prefork=$prefork" >> "$GITHUB_OUTPUT"
+
     # A rebuild that fails leaves the image behind, so tomorrow's check
     # dispatches it again; the failed run shows up in Actions either way.
     - name: Rebuild FPM images
-      if: steps.php.outputs.fpm == 'true' || steps.maxminddb.outputs.fpm == 'true'
+      if: steps.php.outputs.fpm == 'true' || steps.maxminddb.outputs.fpm == 'true' || steps.excimer.outputs.fpm == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       run: gh workflow run docker-image-fpm.yml --repo "$GITHUB_REPOSITORY" --ref master
 
     - name: Rebuild mod_php images
-      if: steps.php.outputs.prefork == 'true' || steps.maxminddb.outputs.prefork == 'true'
+      if: steps.php.outputs.prefork == 'true' || steps.maxminddb.outputs.prefork == 'true' || steps.excimer.outputs.prefork == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       run: gh workflow run docker-image.yml --repo "$GITHUB_REPOSITORY" --ref master

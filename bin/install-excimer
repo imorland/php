@@ -1,0 +1,99 @@
+#!/bin/sh
+# Builds and installs the excimer PHP extension from Wikimedia's latest release,
+# for image builds.
+#
+# Why not PECL: Wikimedia publishes excimer releases as git tags, picked up by
+# Packagist, and PECL lags behind or misses releases entirely. PECL still had
+# 1.2.6 when 1.2.8 shipped a security fix (classes made final and not
+# serializable), having skipped 1.2.7. Building the latest tag gets fixes into
+# the images on the next rebuild.
+#
+# Usage: install-excimer [version]
+#   version  a release tag such as 1.2.8. Defaults to $EXCIMER_VERSION, then to
+#            the latest stable release on Packagist (wikimedia/excimer).
+#
+# The source comes from the tag's GitHub archive (codeload), which is not
+# subject to the REST API rate limit that parallel matrix builds would hit.
+#
+# Downloads are retried for testing and flaky networks: INSTALL_ATTEMPTS
+# (default 6) and INSTALL_DELAY, the first wait in seconds (default 10), which
+# doubles on each further attempt.
+#
+# Enabling the extension is left to the caller (docker-php-ext-enable excimer).
+# The build checks that the installed extension reports the version it was
+# built from.
+set -e
+
+REPO="https://github.com/wikimedia/php-excimer"
+PACKAGIST="https://repo.packagist.org/p2/wikimedia/excimer.json"
+ATTEMPTS="${INSTALL_ATTEMPTS:-6}"
+DELAY="${INSTALL_DELAY:-10}"
+
+# Runs "$@" until it succeeds, with doubling backoff.
+retry() {
+    _attempt=1
+    _delay="$DELAY"
+    while :; do
+        if "$@"; then
+            return 0
+        fi
+        if [ "$_attempt" -ge "$ATTEMPTS" ]; then
+            echo "ERROR: $* failed after ${ATTEMPTS} attempts" >&2
+            return 1
+        fi
+        echo "$* failed (attempt ${_attempt}/${ATTEMPTS}), retrying in ${_delay}s" >&2
+        sleep "$_delay"
+        _attempt=$((_attempt + 1))
+        _delay=$((_delay * 2))
+    done
+}
+
+# Prints the highest stable (X.Y.Z) version Packagist lists. Parsed with PHP,
+# which every image has, rather than jq, which they don't.
+latest_version() {
+    curl -fsSL "$PACKAGIST" | php -r '
+        $data = json_decode(stream_get_contents(STDIN), true);
+        $versions = array_filter(
+            array_column($data["packages"]["wikimedia/excimer"] ?? [], "version"),
+            fn ($v) => preg_match("/^\d+\.\d+\.\d+$/", $v)
+        );
+        if (!$versions) {
+            fwrite(STDERR, "ERROR: no stable excimer version on Packagist\n");
+            exit(1);
+        }
+        usort($versions, "version_compare");
+        echo end($versions);
+    '
+}
+
+version="${1:-${EXCIMER_VERSION:-}}"
+if [ -z "$version" ]; then
+    version="$(retry latest_version)"
+fi
+case "$version" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "ERROR: unexpected excimer version '${version}'" >&2; exit 1 ;;
+esac
+echo "Installing excimer ${version} from ${REPO}"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+retry curl -fsSL -o "$work/excimer.tgz" "${REPO}/archive/refs/tags/${version}.tar.gz"
+
+# The archive has one top-level directory, php-excimer-<version>/.
+mkdir "$work/src"
+tar -xzf "$work/excimer.tgz" -C "$work/src" --strip-components=1
+cd "$work/src"
+phpize
+./configure --enable-excimer
+make -j"$(nproc)"
+make install
+cd /
+
+built="$(php -d extension=excimer -r 'echo phpversion("excimer");')"
+if [ "$built" != "$version" ]; then
+    echo "ERROR: built excimer reports version '${built}', expected '${version}'" >&2
+    exit 1
+fi
+echo "excimer ${built} installed"
