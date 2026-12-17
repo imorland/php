@@ -8,8 +8,11 @@
 set -e
 
 BRANCH="$1"
+# php.net's CDN can serve a copy of this URL cached days before a release (on
+# release day, 17 Dec 2026, it still served 19 Nov's versions with a 30-day
+# max-age). A unique query string makes the CDN fetch it fresh from php.net.
 json="$(curl -fsS --retry 5 --retry-all-errors --max-time 30 \
-    "https://www.php.net/releases/index.php?json&version=${BRANCH}")"
+    "https://www.php.net/releases/index.php?json&version=${BRANCH}&nocache=$(date +%s)")"
 version="$(printf '%s' "$json" | jq -r '.version // empty')"
 sha="$(printf '%s' "$json" | jq -r '[.source[]? | select(.filename | endswith(".tar.xz")) | .sha256][0] // empty')"
 
