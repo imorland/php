@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['8.3', '8.5']
+        version: ['8.3', '8.5', '8.6']
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -40,6 +40,8 @@ jobs:
             image: php83fpm
           - version: '8.5'
             image: php85fpm
+          - version: '8.6'
+            image: php86fpm
     env:
       IMAGE: ianmgg/${{ matrix.image }}
     steps:

@@ -7,8 +7,8 @@ on:
     branches: [master]
     paths:
       - 'fpm/**'
-      # pecl-install, install-maxminddb, install-excimer and fetch-geoip-db are
-      # copied into the FPM images
+      # pecl-install, pie-install, install-maxminddb, install-excimer and
+      # fetch-geoip-db are copied into the FPM images
       - 'bin/**'
       - '.github/workflows/docker-image-fpm.yml'
   schedule:
@@ -46,7 +46,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        version: ['8.3', '8.5']
+        version: ['8.3', '8.5', '8.6']
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -57,6 +57,8 @@ jobs:
             image: php83fpm
           - version: '8.5'
             image: php85fpm
+          - version: '8.6'
+            image: php86fpm
     steps:
     - uses: actions/checkout@v4
     - name: Set up Docker Buildx
@@ -90,7 +92,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        version: ['8.3', '8.5']
+        version: ['8.3', '8.5', '8.6']
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -101,6 +103,8 @@ jobs:
             image: php83fpm
           - version: '8.5'
             image: php85fpm
+          - version: '8.6'
+            image: php86fpm
     steps:
     - uses: actions/checkout@v4
     - name: Set up Docker Buildx
@@ -136,7 +140,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [php83fpm, php85fpm]
+        image: [php83fpm, php85fpm, php86fpm]
     steps:
     - name: Login to Docker Hub
       uses: docker/login-action@v3
@@ -163,7 +167,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        version: ['8.3', '8.5']
+        version: ['8.3', '8.5', '8.6']
         arch: [amd64, arm64]
         variant: [apache, cli]
         include:
@@ -175,6 +179,8 @@ jobs:
             image: php83fpm
           - version: '8.5'
             image: php85fpm
+          - version: '8.6'
+            image: php86fpm
           - variant: apache
             tag: dev
           - variant: cli
@@ -203,7 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [php83fpm, php85fpm]
+        image: [php83fpm, php85fpm, php86fpm]
     steps:
     - name: Login to Docker Hub
       uses: docker/login-action@v3
