@@ -5,7 +5,9 @@ name: Upstream release check
 #
 # - PHP: each image is compared with the official php image it is built FROM.
 #   docker-library publishes those within hours of a PHP release, so a
-#   security release reaches these images within a day.
+#   security release reaches these images within a day. Only a newer official
+#   PHP triggers a rebuild: an image built from source ahead of it ("build
+#   from source") is left alone.
 # - maxminddb: the images build MaxMind's latest release (bin/install-maxminddb).
 #   maxmind-db/reader raises its minimum ext-maxminddb version with every
 #   release, so until the images catch up, any app that bumps the reader fails
@@ -62,6 +64,10 @@ jobs:
           fi
           if [ "$have" = "$want" ]; then
             echo "OK     $1: PHP $have"
+          elif [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -n 1)" = "$have" ]; then
+            # Built from php.net source ahead of the official image. A rebuild
+            # now would go back to the official image's older PHP.
+            echo "AHEAD  $1: PHP $have, $2 still has $want"
           else
             echo "BEHIND $1: PHP $have, $2 has $want"
             return 1
