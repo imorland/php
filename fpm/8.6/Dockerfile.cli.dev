@@ -1,0 +1,20 @@
+# Use the FPM PHP 8.6 CLI image as the base image
+FROM ianmgg/php86fpm:cli
+
+### DEV ENVIRONMENT SPECIFIC ###
+################################
+ENV PROVISION_CONTEXT="development"
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The official 8.6 images ship without pecl. The base image already has
+# pie-install and PIE.
+
+# Install xdebug, enable it, and configure the log. 3.6.0alpha1: xdebug 3.5
+# does not support 8.6; switch to 3.6.0 when it is out.
+RUN pie-install xdebug/xdebug:3.6.0alpha1 && \
+    docker-php-ext-enable xdebug && \
+    touch /var/log/xdebug.log && \
+    chmod 777 /var/log/xdebug.log
+
+# Configure PHP - swap flarum.ini for dev variant (OPcache disabled, errors on)
+COPY fpm/8.6/etc/php/flarum-dev.ini /usr/local/etc/php/conf.d/flarum.ini

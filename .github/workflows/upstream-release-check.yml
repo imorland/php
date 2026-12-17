@@ -75,12 +75,12 @@ jobs:
         }
         fpm=false
         prefork=false
-        for v in 8.3 8.5; do
+        for v in 8.3 8.5 8.6; do
           img="ianmgg/php${v/./}fpm"
           check "$img:latest" "php:$v-fpm" || fpm=true
           check "$img:cli" "php:$v-cli" || fpm=true
         done
-        for v in 8.2 8.3 8.4 8.5; do
+        for v in 8.2 8.3 8.4 8.5 8.6; do
           img="ianmgg/php${v/./}"
           check "$img:latest" "php:$v-apache-bookworm" || prefork=true
           check "$img:cli" "php:$v-cli-bookworm" || prefork=true
@@ -124,10 +124,10 @@ jobs:
         }
         fpm=false
         prefork=false
-        for img in ianmgg/php85fpm:cli ianmgg/php83fpm:cli; do
+        for img in ianmgg/php86fpm:cli ianmgg/php85fpm:cli ianmgg/php83fpm:cli; do
           check "$img" || fpm=true
         done
-        for img in ianmgg/php85:cli ianmgg/php83:cli; do
+        for img in ianmgg/php86:cli ianmgg/php85:cli ianmgg/php83:cli; do
           check "$img" || prefork=true
         done
         echo "fpm=$fpm" >> "$GITHUB_OUTPUT"
@@ -162,10 +162,12 @@ jobs:
         }
         fpm=false
         prefork=false
-        for img in ianmgg/php85fpm:cli ianmgg/php83fpm:cli; do
+        for img in ianmgg/php86fpm:cli ianmgg/php85fpm:cli ianmgg/php83fpm:cli; do
           check "$img" || fpm=true
         done
-        check ianmgg/php85:cli || prefork=true
+        for img in ianmgg/php86:cli ianmgg/php85:cli; do
+          check "$img" || prefork=true
+        done
         echo "fpm=$fpm" >> "$GITHUB_OUTPUT"
         echo "prefork=$prefork" >> "$GITHUB_OUTPUT"
 

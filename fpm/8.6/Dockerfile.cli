@@ -1,0 +1,203 @@
+FROM php:8.6-cli
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Runtime packages. --no-install-recommends keeps Debian from pulling in an
+# MTA (exim4), dbus, systemd extras and docs; recommends that do real work are
+# named explicitly instead:
+#   less, openssh-client      git's pager, and git/composer over SSH
+#   psmisc, xxd               killall/fuser/pstree, hex dumps
+#   fonts-droid-fallback      Ghostscript's CJK fallback font
+#   libmagickcore-*-extra     ImageMagick SVG, DjVu, OpenEXR and WMF coders
+#   libjxr-tools              ImageMagick's JPEG XR delegate
+#   libheif-plugin-*enc       HEIC and AVIF encoding through ImageMagick
+#   libdbd-mariadb-perl,      the perl tools in mariadb-client (mytop,
+#   libterm-readkey-perl      innotop, mariadb-hotcopy, ...)
+#
+# Headers, static libraries and other -dev packages are not installed here:
+# they only exist inside the extension build layer below.
+RUN apt-get -y update && apt-get -y upgrade && apt-get install -y --no-install-recommends \
+    procps \
+    cron \
+    unzip \
+    zip \
+    apt-file \
+    wget \
+    gnupg \
+    gnupg2 \
+    git \
+    less \
+    openssh-client \
+    curl \
+    iputils-ping \
+    netcat-openbsd \
+    default-mysql-client \
+    libdbd-mariadb-perl \
+    libterm-readkey-perl \
+    util-linux \
+    psmisc \
+    gosu \
+    jq \
+    redis-tools \
+    vim \
+    xxd \
+    python3 \
+    imagemagick \
+    libmagickcore-7.q16-10-extra \
+    libjxr-tools \
+    libheif-plugin-aomenc \
+    libheif-plugin-x265 \
+    ghostscript \
+    fonts-droid-fallback && \
+    rm -rf /var/lib/apt/lists/*
+
+# The official 8.6 images ship without pecl (docker-library/php#1654):
+# pie-install installs extensions with PIE, the PHP Foundation's successor.
+# install-maxminddb builds MaxMind's latest release (see the script).
+# install-excimer builds Wikimedia's latest excimer release (see the script).
+COPY bin/pie-install bin/install-maxminddb bin/install-excimer bin/php-from-source /usr/local/bin/
+RUN chmod +x /usr/local/bin/pie-install /usr/local/bin/install-maxminddb /usr/local/bin/install-excimer /usr/local/bin/php-from-source
+
+# Security releases reach php.net hours before the official php images. Run the
+# image workflow with "build from source" to set these to php.net's latest
+# release: php-from-source then rebuilds PHP from that source before the
+# extensions are built against it, and PHP_VERSION reports it. Empty (the
+# default), or once the base image catches up, nothing changes.
+ARG PHP_SOURCE_VERSION=
+ARG PHP_SOURCE_SHA256=
+ENV PHP_VERSION=${PHP_SOURCE_VERSION:-${PHP_VERSION}}
+
+# PHP extensions, built in one layer so the build leaves nothing behind.
+#
+# The -dev packages and the extracted PHP source are all
+# installed, used and removed inside this RUN. Removing them in a later layer
+# would not shrink the image: the files would still ship in the earlier layer.
+#
+# After the build, every package is marked auto except those that were already
+# manual (the runtime packages above and the base image's) and those providing
+# a shared library something under /usr/local links against, so the purge keeps
+# exactly the runtime libraries the extensions need (libzip, libicu, libpq,
+# libavif, libMagickWand, liblz4, libzstd, ...). This is the same
+# technique the official php images use for their own build dependencies, except
+# that the dpkg-query --search output is parsed strictly: "diversion by ..."
+# lines are dropped (they are not package names, and apt-mark fails on them),
+# and "pkg-a:arch, pkg-b: <path>" lines yield every owning package.
+#
+# xml is not built: it is compiled into the official php image already.
+RUN set -eux; \
+    savedAptMark="$(apt-mark showmanual)"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        libavif-dev \
+        libfreetype-dev \
+        libicu-dev \
+        libjpeg62-turbo-dev \
+        liblz4-dev \
+        libmagickwand-dev \
+        libpng-dev \
+        libpq-dev \
+        libwebp-dev \
+        libzip-dev \
+        libzstd-dev; \
+    \
+    php-from-source "$PHP_SOURCE_VERSION" "$PHP_SOURCE_SHA256"; \
+    \
+    docker-php-ext-configure gd --with-freetype --with-webp --with-jpeg --with-avif; \
+    docker-php-ext-install -j"$(nproc)" \
+        gd \
+        calendar \
+        intl \
+        pdo_mysql \
+        pdo_pgsql \
+        zip \
+        exif \
+        pcntl \
+        sockets; \
+    \
+    # redis with LZ4 and Zstd compression support. 6.4.0RC3: no stable phpredis
+    # release supports 8.6 yet; switch to 6.4.0 when it is out.
+    pie-install phpredis/phpredis:6.4.0RC3 --enable-redis-lz4 --with-liblz4=yes --enable-redis-zstd; \
+    # imagick 3.8.1 does not build on 8.6 and no release does yet
+    # (Imagick/imagick#804), so this is master pinned to a commit. PIE builds it
+    # from a git clone. Switch to the release when it is out.
+    pie-install 'imagick/imagick:dev-master#6e058f221ce6e51173608b99da6e47e45b621934'; \
+    # maxminddb: offline IP -> country lookups. The C decoder is roughly 100x
+    # faster than maxmind-db/reader's pure-PHP fallback (~1.7us vs ~160us per
+    # lookup), which matters when a lookup happens on every request.
+    # Built from MaxMind's latest GitHub release, not PECL, which lags behind
+    # the version maxmind-db/reader requires; libmaxminddb is compiled in.
+    install-maxminddb; \
+    \
+    # excimer: Wikimedia's low-overhead sampling profiler. Sentry's PHP SDK
+    # uses it for profiling (fof/sentry's profiling sample rate). It costs
+    # nothing until a profiler is started.
+    # Built from Wikimedia's latest release, not PECL, which lags behind it.
+    install-excimer; \
+    docker-php-ext-enable redis imagick maxminddb excimer; \
+    \
+    docker-php-source delete; \
+    \
+    apt-mark auto '.*' > /dev/null; \
+    [ -z "$savedAptMark" ] || apt-mark manual $savedAptMark > /dev/null; \
+    find /usr/local -type f -executable -exec ldd '{}' ';' \
+        | awk '/=>/ { so = $(NF-1); if (index(so, "/usr/local/") == 1) { next }; gsub("^/(usr/)?", "", so); printf "*%s\n", so }' \
+        | sort -u \
+        | xargs -r dpkg-query --search \
+        | grep -v '^diversion by ' \
+        | sed -E 's/: [^ ]+$//' \
+        | tr ',' '\n' \
+        | sed -E 's/^ +//; s/:.*$//' \
+        | sort -u \
+        | xargs -r apt-mark manual; \
+    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
+    rm -rf /var/lib/apt/lists/*; \
+    \
+    # Fail the build here, not at runtime, if the purge took a library an
+    # extension needs: a missing .so makes PHP warn on startup.
+    out="$(php -v 2>&1)"; \
+    echo "$out"; \
+    case "$out" in *Warning*|*"nable to load"*) exit 1 ;; esac; \
+    for ext in gd calendar intl pdo_mysql pdo_pgsql zip exif pcntl sockets redis imagick maxminddb excimer; do \
+        php -r "exit(extension_loaded('$ext') ? 0 : 1);" || { echo "extension $ext failed to load" >&2; exit 1; }; \
+    done
+
+RUN printf "log_errors = On \nerror_log = /dev/stderr\n" > /usr/local/etc/php/conf.d/php-logs.ini
+
+# GeoIP databases (DB-IP Country, City and ASN Lite, CC BY 4.0).
+#
+# Baked in at build time so lookups are entirely offline; the data refreshes
+# whenever the image is rebuilt. The paths are exported so consuming
+# applications can locate the databases without hardcoding them.
+#
+# GEOIP_DB_PATH keeps its original name for backwards compatibility -- it was
+# the only database when this was introduced.
+ENV GEOIP_DB_PATH="/usr/share/GeoIP/dbip-country-lite.mmdb" \
+    GEOIP_CITY_DB_PATH="/usr/share/GeoIP/dbip-city-lite.mmdb" \
+    GEOIP_ASN_DB_PATH="/usr/share/GeoIP/dbip-asn-lite.mmdb"
+COPY bin/fetch-geoip-db /usr/local/bin/fetch-geoip-db
+RUN chmod +x /usr/local/bin/fetch-geoip-db && fetch-geoip-db
+
+# Declare the bundled data's licence so it is discoverable without unpacking the
+# image. This covers the databases the image carries, not the image's own
+# content; /usr/share/GeoIP/ATTRIBUTION.txt states what CC BY 4.0 requires.
+LABEL org.opencontainers.image.licenses="CC-BY-4.0"
+
+# PHP settings - Flarum tuned OPcache
+COPY fpm/8.6/etc/php/flarum.ini /usr/local/etc/php/conf.d/flarum.ini
+
+# Composer - copy binary from official image to avoid QEMU issues with the installer script
+COPY --from=composer:latest /usr/bin/composer /usr/local/bin/composer
+
+# AWS CLI - copy from official multi-arch image
+COPY --from=amazon/aws-cli:latest /usr/local/aws-cli /usr/local/aws-cli
+RUN ln -s /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws
+
+# Resolve PHP_OPCACHE_JIT before handing over to the base image entrypoint,
+# which still passes the container's command through unchanged.
+COPY fpm/8.6/bin/php-jit-flag /usr/local/bin/php-jit-flag
+COPY fpm/8.6/bin/entrypoint /usr/local/bin/entrypoint
+RUN chmod +x /usr/local/bin/php-jit-flag /usr/local/bin/entrypoint
+
+ENTRYPOINT ["entrypoint"]
+
+ENV PROVISION_CONTEXT="cli"

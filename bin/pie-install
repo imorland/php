@@ -1,0 +1,64 @@
+#!/bin/sh
+# Installs a PHP extension with PIE (https://github.com/php/pie), for image
+# builds on PHP 8.6+.
+#
+# The official php images stopped shipping pecl with PHP 8.6
+# (docker-library/php#1654). PIE is the PHP Foundation's successor to PECL: it
+# installs extensions published on Packagist as PIE packages, e.g.
+# phpredis/phpredis, imagick/imagick, wikimedia/excimer, xdebug/xdebug.
+#
+# PIE itself is installed to /usr/local/bin/pie on first use, from its latest
+# release, and left there so images built on these can add extensions too.
+#
+# Extensions are always built from source: PIE's pre-built binaries come with
+# no checksum to verify, and a source build is sure to match this PHP (ZTS
+# since 8.6). They are not enabled here; the caller runs docker-php-ext-enable,
+# as for pecl.
+#
+# Usage: pie-install <vendor/package>[:<constraint>] [configure options...]
+# e.g.   pie-install phpredis/phpredis --enable-redis-lz4 --with-liblz4
+#
+# Retries are tunable for testing: PIE_INSTALL_ATTEMPTS (default 6) and
+# PIE_INSTALL_DELAY, the first wait in seconds (default 10), which doubles on
+# each further attempt.
+set -e
+
+ATTEMPTS="${PIE_INSTALL_ATTEMPTS:-6}"
+DELAY="${PIE_INSTALL_DELAY:-10}"
+PIE=/usr/local/bin/pie
+
+# Runs "$@" until it succeeds, with doubling backoff.
+retry() {
+    _attempt=1
+    _delay="$DELAY"
+    while :; do
+        if "$@"; then
+            return 0
+        fi
+        if [ "$_attempt" -ge "$ATTEMPTS" ]; then
+            echo "ERROR: $* failed after ${ATTEMPTS} attempts" >&2
+            return 1
+        fi
+        echo "$* failed (attempt ${_attempt}/${ATTEMPTS}), retrying in ${_delay}s" >&2
+        sleep "$_delay"
+        _attempt=$((_attempt + 1))
+        _delay=$((_delay * 2))
+    done
+}
+
+if [ ! -x "$PIE" ]; then
+    retry curl -fsSL -o "$PIE" https://github.com/php/pie/releases/latest/download/pie.phar
+    chmod +x "$PIE"
+fi
+"$PIE" --version
+
+retry "$PIE" install \
+    --no-interaction \
+    --skip-enable-extension \
+    --suppress-download-url-method=pre-packaged-binary \
+    "$@"
+
+# PIE keeps its Composer projects under ~/.config/pie (~/.pie in older
+# releases) and its downloads and git clones under ~/.cache/composer; none of
+# it is needed once the extension is installed.
+rm -rf ~/.config/pie ~/.pie ~/.cache/composer
