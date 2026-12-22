@@ -80,9 +80,8 @@ RUN printf "log_errors = On \nerror_log = /dev/stderr\n" > /usr/local/etc/php/co
 COPY bin/pie-install bin/install-maxminddb bin/install-excimer /usr/local/bin/
 RUN chmod +x /usr/local/bin/pie-install /usr/local/bin/install-maxminddb /usr/local/bin/install-excimer
 
-# Install redis extension with LZ4 and Zstd compression support. 6.4.0RC3: no
-# stable phpredis release supports 8.6 yet; switch to 6.4.0 when it is out.
-RUN pie-install phpredis/phpredis:6.4.0RC3 --enable-redis-lz4 --with-liblz4=yes --enable-redis-zstd \
+# Install redis extension with LZ4 and Zstd compression support
+RUN pie-install phpredis/phpredis:6.4.0 --enable-redis-lz4 --with-liblz4=yes --enable-redis-zstd \
     && docker-php-ext-enable redis
 
 # Install maxminddb extension for offline IP -> country lookups.

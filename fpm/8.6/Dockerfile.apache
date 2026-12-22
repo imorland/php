@@ -115,9 +115,9 @@ RUN set -eux; \
         pcntl \
         sockets; \
     \
-    # redis with LZ4 and Zstd compression support. 6.4.0RC3: no stable phpredis
-    # release supports 8.6 yet; switch to 6.4.0 when it is out.
-    pie-install phpredis/phpredis:6.4.0RC3 --enable-redis-lz4 --with-liblz4=yes --enable-redis-zstd; \
+    # redis with LZ4 and Zstd compression support. 6.4.0 is the first phpredis
+    # release that supports 8.6.
+    pie-install phpredis/phpredis:6.4.0 --enable-redis-lz4 --with-liblz4=yes --enable-redis-zstd; \
     # imagick 3.8.1 does not build on 8.6 and no release does yet
     # (Imagick/imagick#804), so this is master pinned to a commit. PIE builds it
     # from a git clone. Switch to the release when it is out.
