@@ -31,8 +31,8 @@ present, so `pie install` works for extensions with no library dependencies
 pecl; PIE is installed at `/usr/local/bin/pie`.
 
 While the 8.6 releases of these extensions are still pending, the images build
-pre-releases: redis 6.4.0RC3, imagick from a pinned master commit (no imagick
-release builds on 8.6 yet) and, in the `dev` tags, xdebug 3.6.0alpha1.
+pre-releases: imagick from a pinned master commit (no imagick release builds
+on 8.6 yet) and, in the `dev` tags, xdebug 3.6.0alpha1.
 
 An image built on top that compiles an extension against a system library must
 install that library's `-dev` package itself, for example:
